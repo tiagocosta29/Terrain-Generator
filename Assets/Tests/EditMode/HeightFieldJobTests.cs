@@ -115,4 +115,23 @@ public class HeightFieldJobTests
         }
         finally { a.Dispose(); b.Dispose(); islands.Dispose(); }
     }
+
+    [Test]
+    public void OpenOceanStaysAtOceanFloorWithManyIslands()
+    {
+        // Regression: the fold used to add IslandBlend/4 per island even where every falloff
+        // was 0, lifting the seabed and making the continent<=0 branch unreachable.
+        var islands = new NativeArray<Island>(12, Allocator.TempJob);
+        for (int i = 0; i < 12; i++)
+            islands[i] = new Island { Center = new Vector2(40f + i * 2f, 40f + i * 2f), Radius = 20f };
+
+        var heights = Run(islands);
+        try
+        {
+            // Far corner: world (512,512), ~636 units from the nearest island of radius 20.
+            int corner = (Res - 1) * Res + (Res - 1);
+            Assert.AreEqual(0.10f, heights[corner], 1e-5f, "open ocean must sit exactly on the ocean floor");
+        }
+        finally { heights.Dispose(); islands.Dispose(); }
+    }
 }

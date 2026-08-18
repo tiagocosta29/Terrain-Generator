@@ -43,11 +43,14 @@ namespace IslandGen.Generation
                 Noise.Fbm(p.x, p.y, Seed ^ 0x1B873593u, 3, CoastWarpFrequency);
 
             float continent = 0f;
+            bool seeded = false;
             for (int i = 0; i < Islands.Length; i++)
             {
                 float d = Vector2.Distance(p, Islands[i].Center);
                 float f = FieldMath.IslandFalloff(d, Islands[i].Radius, coastWarp, FalloffExponent);
-                continent = i == 0 ? f : FieldMath.SmoothMax(continent, f, IslandBlend);
+                if (f <= 0f) continue;   // an island out of range must not raise this sample
+                continent = seeded ? FieldMath.SmoothMax(continent, f, IslandBlend) : f;
+                seeded = true;
             }
             continent = Mathf.Clamp01(continent);
 
