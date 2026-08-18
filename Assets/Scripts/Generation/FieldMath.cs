@@ -31,7 +31,7 @@ namespace IslandGen.Generation
                                           float coastWarp, float exponent)
         {
             if (radius <= 0f) return 0f;
-            float d = distance / radius * (1f + coastWarp);
+            float d = distance / radius * Mathf.Max(0f, 1f + coastWarp);
             float t = Mathf.Clamp01(1f - d);
             t = t * t * (3f - 2f * t);
             return exponent == 1f ? t : Mathf.Pow(t, exponent);
