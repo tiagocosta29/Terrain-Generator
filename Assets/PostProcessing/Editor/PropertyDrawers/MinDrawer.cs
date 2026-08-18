@@ -1,6 +1,10 @@
 using UnityEngine;
 using UnityEngine.PostProcessing;
 
+// Unity 6 added UnityEngine.MinAttribute, which collides with the Post Processing
+// Stack's own MinAttribute (CS0104). Alias wins over both namespace imports.
+using MinAttribute = UnityEngine.PostProcessing.MinAttribute;
+
 namespace UnityEditor.PostProcessing
 {
     [CustomPropertyDrawer(typeof(MinAttribute))]
