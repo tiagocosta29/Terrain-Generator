@@ -1,5 +1,6 @@
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.TestTools;
 using IslandGen.Generation;
 
 public class MapGenerationTests
@@ -103,5 +104,33 @@ public class MapGenerationTests
         for (int y = 0; y < 129; y++)
             for (int x = 0; x < 129; x++)
                 Assert.AreEqual(first[y, x], second[y, x], $"mismatch at {x},{y}");
+    }
+
+    [Test]
+    public void GenerateSurvivesAnEmptyBiomeListSlot()
+    {
+        // BiomeList is inspector-populated, so an empty slot is a realistic misconfiguration.
+        _map.BiomeList.Insert(0, null);
+        LogAssert.Expect(LogType.Warning, "Map: BiomeList[0] is empty and will be ignored.");
+
+        Terrain terrain = _map.Generate();
+
+        Assert.IsNotNull(terrain, "an empty biome slot must be skipped, not crash generation");
+        Assert.GreaterOrEqual(terrain.terrainData.terrainLayers.Length, 1);
+    }
+
+    [Test]
+    public void SpawnPointSitsOnTheHighestPointOfTheTerrain()
+    {
+        Terrain terrain = _map.Generate();
+        Vector3 spawn = _map.FindSpawnPoint();
+
+        float[,] h = terrain.terrainData.GetHeights(0, 0, 129, 129);
+        float highest = 0f;
+        foreach (float v in h) if (v > highest) highest = v;
+
+        // +2 offset above the surface, so compare against the surface height itself.
+        Assert.AreEqual(highest * _map.TerrainHeightScale + 2f, spawn.y, 0.01f,
+            "spawn must sit on the highest sample in the field");
     }
 }

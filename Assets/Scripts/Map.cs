@@ -121,55 +121,73 @@ public class Map : MonoBehaviour
             RunErosion(heights);
 
             var library = new TerrainLayerLibrary { MaxLayers = MaxTerrainLayers };
-            var biomeData = new NativeArray<BiomeData>(BiomeList.Count, Allocator.TempJob);
-            for (int i = 0; i < BiomeList.Count; i++) biomeData[i] = BiomeList[i].ToData(library);
 
-            TerrainLayer[] layers = library.Build();
-
-            if (layers.Length == 0)
+            // BiomeList is inspector-populated, so empty slots are possible; skip them rather
+            // than dereferencing null during generation.
+            var validBiomes = new List<Biome>(BiomeList.Count);
+            for (int i = 0; i < BiomeList.Count; i++)
             {
-                Debug.LogWarning(
-                    "Map: no biome supplied any terrain texture, so the terrain cannot be painted. " +
-                    "Falling back to a single blank TerrainLayer. Assign textures to the biomes in BiomeList.");
-                layers = new[] { new TerrainLayer() };
+                if (BiomeList[i] == null)
+                {
+                    Debug.LogWarning($"Map: BiomeList[{i}] is empty and will be ignored.");
+                    continue;
+                }
+                validBiomes.Add(BiomeList[i]);
             }
 
-            int layerCount = Mathf.Max(1, layers.Length);
-
-            var weights = new NativeArray<float>(
-                AlphamapResolution * AlphamapResolution * layerCount, Allocator.TempJob);
-
+            var biomeData = new NativeArray<BiomeData>(validBiomes.Count, Allocator.TempJob);
             try
             {
-                new SplatJob
+                for (int i = 0; i < validBiomes.Count; i++) biomeData[i] = validBiomes[i].ToData(library);
+
+                TerrainLayer[] layers = library.Build();
+                if (layers.Length == 0)
                 {
-                    HeightResolution = HeightResolution,
-                    AlphaResolution = AlphamapResolution,
-                    LayerCount = layerCount,
-                    MapSize = MapSize,
-                    HeightScale = TerrainHeightScale,
-                    Seed = Seed,
-                    ClimateFrequency = ClimateFrequency,
-                    AltitudeLapse = AltitudeLapse,
-                    BandLowMid = BandLowMid,
-                    BandMidHigh = BandMidHigh,
-                    BandFeather = BandFeather,
-                    RockSlopeMin = RockSlopeMin,
-                    RockSlopeMax = RockSlopeMax,
-                    WeightJitter = WeightJitter,
-                    Biomes = biomeData,
-                    Heights = heights,
-                    Weights = weights
-                }.Schedule(AlphamapResolution * AlphamapResolution, 64).Complete();
+                    Debug.LogWarning(
+                        "Map: no biome supplied any terrain texture, so the terrain cannot be painted. " +
+                        "Falling back to a single blank TerrainLayer. Assign textures to the biomes in BiomeList.");
+                    layers = new[] { new TerrainLayer() };
+                }
 
-                _heights = heights.ToArray();
+                int layerCount = layers.Length;
+                var weights = new NativeArray<float>(
+                    AlphamapResolution * AlphamapResolution * layerCount, Allocator.TempJob);
 
-                return Builder.Build(heights, HeightResolution, weights, AlphamapResolution,
-                                     layers, MapSize, TerrainHeightScale);
+                try
+                {
+                    new SplatJob
+                    {
+                        HeightResolution = HeightResolution,
+                        AlphaResolution = AlphamapResolution,
+                        LayerCount = layerCount,
+                        MapSize = MapSize,
+                        HeightScale = TerrainHeightScale,
+                        Seed = Seed,
+                        ClimateFrequency = ClimateFrequency,
+                        AltitudeLapse = AltitudeLapse,
+                        BandLowMid = BandLowMid,
+                        BandMidHigh = BandMidHigh,
+                        BandFeather = BandFeather,
+                        RockSlopeMin = RockSlopeMin,
+                        RockSlopeMax = RockSlopeMax,
+                        WeightJitter = WeightJitter,
+                        Biomes = biomeData,
+                        Heights = heights,
+                        Weights = weights
+                    }.Schedule(AlphamapResolution * AlphamapResolution, 64).Complete();
+
+                    _heights = heights.ToArray();
+
+                    return Builder.Build(heights, HeightResolution, weights, AlphamapResolution,
+                                         layers, MapSize, TerrainHeightScale);
+                }
+                finally
+                {
+                    weights.Dispose();
+                }
             }
             finally
             {
-                weights.Dispose();
                 biomeData.Dispose();
             }
         }
@@ -217,33 +235,35 @@ public class Map : MonoBehaviour
         }
     }
 
-    /// <summary>Highest point inside the largest island — the old map-centre spawn is now ocean.</summary>
+    /// <summary>
+    /// Highest point on the map. The old map-centre spawn is open ocean now, and picking the
+    /// largest island by radius did not guarantee dry land — a wide island can sit mostly
+    /// submerged while a smaller one peaks higher.
+    /// </summary>
     public Vector3 FindSpawnPoint()
     {
-        if (_heights == null || _islands.Count == 0)
+        float step = (float)MapSize / (HeightResolution - 1);
+
+        if (_heights == null || _heights.Length == 0)
             return new Vector3(MapSize * 0.5f, TerrainHeightScale, MapSize * 0.5f);
 
-        Island biggest = _islands[0];
-        for (int i = 1; i < _islands.Count; i++)
-            if (_islands[i].Radius > biggest.Radius) biggest = _islands[i];
-
-        float step = (float)MapSize / (HeightResolution - 1);
-        int minX = Mathf.Clamp(Mathf.FloorToInt((biggest.Center.x - biggest.Radius) / step), 0, HeightResolution - 1);
-        int maxX = Mathf.Clamp(Mathf.CeilToInt((biggest.Center.x + biggest.Radius) / step), 0, HeightResolution - 1);
-        int minY = Mathf.Clamp(Mathf.FloorToInt((biggest.Center.y - biggest.Radius) / step), 0, HeightResolution - 1);
-        int maxY = Mathf.Clamp(Mathf.CeilToInt((biggest.Center.y + biggest.Radius) / step), 0, HeightResolution - 1);
-
         float best = -1f;
-        int bestX = minX, bestY = minY;
-        for (int y = minY; y <= maxY; y++)
+        int bestIndex = 0;
+        for (int i = 0; i < _heights.Length; i++)
         {
-            for (int x = minX; x <= maxX; x++)
-            {
-                float h = _heights[y * HeightResolution + x];
-                if (h > best) { best = h; bestX = x; bestY = y; }
-            }
+            if (_heights[i] > best) { best = _heights[i]; bestIndex = i; }
         }
 
+        if (best <= SeaLevel01)
+        {
+            Debug.LogWarning(
+                $"Map: no land above sea level (highest point {best:F3} <= SeaLevel01 {SeaLevel01:F3}). " +
+                "Spawning at the map centre on the water surface. Lower SeaLevel01 or raise IslandCount.");
+            return new Vector3(MapSize * 0.5f, SeaLevel01 * TerrainHeightScale + 2f, MapSize * 0.5f);
+        }
+
+        int bestY = bestIndex / HeightResolution;
+        int bestX = bestIndex - bestY * HeightResolution;
         return new Vector3(bestX * step, best * TerrainHeightScale + 2f, bestY * step);
     }
 
