@@ -2,3 +2,6 @@
 Temp/
 Library/
 obj/
+Logs/
+UserSettings/
+.superpowers/
