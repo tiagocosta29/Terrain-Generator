@@ -4,6 +4,9 @@ namespace IslandGen.Generation
 {
     public static class FieldMath
     {
+        /// <summary>Smallest permitted coast-warp multiplier. Bounds an island at 20x its nominal radius.</summary>
+        const float MinWarpFactor = 0.05f;
+
         /// <summary>
         /// Polynomial smooth maximum. Overlapping island falloffs merge into bays and
         /// peninsulas instead of intersecting with a visible crease.
@@ -31,7 +34,12 @@ namespace IslandGen.Generation
                                           float coastWarp, float exponent)
         {
             if (radius <= 0f) return 0f;
-            float d = distance / radius * Mathf.Max(0f, 1f + coastWarp);
+
+            // coastWarp < 0 grows the island, > 0 shrinks it. A factor of zero or less would
+            // invert the falloff so it never decays, so floor it: the island can reach at most
+            // 1/MinWarpFactor times its nominal radius.
+            float warpFactor = Mathf.Max(MinWarpFactor, 1f + coastWarp);
+            float d = distance / radius * warpFactor;
             float t = Mathf.Clamp01(1f - d);
             t = t * t * (3f - 2f * t);
             return exponent == 1f ? t : Mathf.Pow(t, exponent);
