@@ -27,7 +27,7 @@ public class Map : MonoBehaviour
 
     [Header("Sea")]
     [Range(0f, 1f)] public float SeaLevel01 = 0.35f;
-    [Range(0f, 1f)] public float OceanFloor01 = 0.10f;
+    [Range(0f, 1f)] public float OceanFloor01 = 0.22f;
 
     [Header("Islands")]
     public int IslandCount = 12;
@@ -35,7 +35,7 @@ public class Map : MonoBehaviour
     public float IslandRadiusMax = 380f;
     public float IslandMinSpacing = 260f;
     public float IslandMargin = 100f;
-    public float IslandBlend = 0.15f;
+    public float IslandBlend = 0.10f;
     public float FalloffExponent = 1.6f;
 
     [Header("Noise")]
@@ -46,12 +46,12 @@ public class Map : MonoBehaviour
     public float WarpAmplitude = 90f;
     public float WarpFrequency = 0.002f;
     public float CoastWarpAmplitude = 0.35f;
-    public float CoastWarpFrequency = 0.004f;
-    [Range(0f, 1f)] public float MountainThreshold = 0.55f;
+    public float CoastWarpFrequency = 0.012f;
+    [Range(0f, 1f)] public float MountainThreshold = 0.75f;
 
     [Header("Erosion")]
     public int ErosionDroplets = 400000;
-    public int ErosionMaxSteps = 32;
+    public int ErosionMaxSteps = 96;
     public float Inertia = 0.05f;
     public float CapacityFactor = 4f;
     public float MinCapacity = 0.01f;
@@ -64,10 +64,10 @@ public class Map : MonoBehaviour
     public bool DeterministicErosion = false;
 
     [Header("Climate and texturing")]
-    public float ClimateFrequency = 0.001f;
-    public float AltitudeLapse = 0.8f;
-    [Range(0f, 1f)] public float BandLowMid = 0.35f;
-    [Range(0f, 1f)] public float BandMidHigh = 0.6f;
+    public float ClimateFrequency = 0.0025f;
+    public float AltitudeLapse = 0.45f;
+    [Range(0f, 1f)] public float BandLowMid = 0.38f;
+    [Range(0f, 1f)] public float BandMidHigh = 0.52f;
     public float BandFeather = 0.08f;
     public float RockSlopeMin = 0.5f;
     public float RockSlopeMax = 0.8f;
@@ -85,8 +85,31 @@ public class Map : MonoBehaviour
         PlaceCharacter();
     }
 
+    /// <summary>
+    /// Unity coerces heightmapResolution to 2^n+1. Snapping here keeps Map, SplatJob and the
+    /// TerrainData in agreement; otherwise the last row and column silently stay at height 0.
+    /// </summary>
+    static int SnapToPowerOfTwoPlusOne(int value)
+    {
+        int n = Mathf.Max(2, Mathf.ClosestPowerOfTwo(Mathf.Max(2, value - 1)));
+        return n + 1;
+    }
+
     public Terrain Generate()
     {
+        if (Builder == null)
+        {
+            Debug.LogError("Map: Builder is not assigned. Add a TerrainBuilder component and assign it to Map.Builder.");
+            return null;
+        }
+
+        int snapped = SnapToPowerOfTwoPlusOne(HeightResolution);
+        if (snapped != HeightResolution)
+        {
+            Debug.LogWarning($"Map: HeightResolution {HeightResolution} is not 2^n+1; using {snapped}.");
+            HeightResolution = snapped;
+        }
+
         _islands = IslandLayout.Generate(IslandCount, IslandMinSpacing,
             IslandRadiusMin, IslandRadiusMax, MapSize, IslandMargin, Seed);
 

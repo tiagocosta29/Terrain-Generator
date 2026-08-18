@@ -1,3 +1,4 @@
+using System.Reflection;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
@@ -127,10 +128,68 @@ public class MapGenerationTests
 
         float[,] h = terrain.terrainData.GetHeights(0, 0, 129, 129);
         float highest = 0f;
-        foreach (float v in h) if (v > highest) highest = v;
+        int bestX = 0, bestY = 0;
+        for (int y = 0; y < 129; y++)
+        {
+            for (int x = 0; x < 129; x++)
+            {
+                if (h[y, x] > highest) { highest = h[y, x]; bestX = x; bestY = y; }
+            }
+        }
 
         // +2 offset above the surface, so compare against the surface height itself.
         Assert.AreEqual(highest * _map.TerrainHeightScale + 2f, spawn.y, 0.01f,
             "spawn must sit on the highest sample in the field");
+
+        // GetHeights is indexed [y, x]; FindSpawnPoint must map that to world x/z without
+        // swapping axes, or a bestX/bestY mixup in FindSpawnPoint would slip through.
+        float step = (float)_map.MapSize / (_map.HeightResolution - 1);
+        Assert.AreEqual(bestX * step, spawn.x, 0.01f, "spawn.x must match the argmax sample column");
+        Assert.AreEqual(bestY * step, spawn.z, 0.01f, "spawn.z must match the argmax sample row");
+    }
+
+    static int InvokeSnap(int value)
+    {
+        MethodInfo m = typeof(Map).GetMethod("SnapToPowerOfTwoPlusOne",
+            BindingFlags.NonPublic | BindingFlags.Static);
+        return (int)m.Invoke(null, new object[] { value });
+    }
+
+    [Test]
+    public void SnapToPowerOfTwoPlusOneLeavesValidResolutionsUnchanged()
+    {
+        // Production default and the test-suite value must both survive untouched.
+        Assert.AreEqual(2049, InvokeSnap(2049));
+        Assert.AreEqual(129, InvokeSnap(129));
+    }
+
+    [Test]
+    public void SnapToPowerOfTwoPlusOneCorrectsAnInvalidResolution()
+    {
+        Assert.AreEqual(2049, InvokeSnap(2048));
+    }
+
+    [Test]
+    public void OceanFloorAndIslandBlendKeepTheUnionArtifactSubmerged()
+    {
+        // The island-union fold can lift `continent` by up to IslandBlend where a second
+        // island's falloff crosses zero. That must stay below sea level or it shows as a
+        // step ring. This must read the DEFAULT field values, not SetUp's overrides, so a
+        // fresh Map is constructed here rather than reusing _map (SetUp does not currently
+        // touch OceanFloor01/IslandBlend/SeaLevel01, but a fresh instance keeps this test
+        // correct even if that changes).
+        var go = new GameObject("map-defaults");
+        try
+        {
+            var map = go.AddComponent<Map>();
+
+            float worstCaseHeight = Mathf.Lerp(map.OceanFloor01, 1f, map.IslandBlend);
+            Assert.Less(worstCaseHeight, map.SeaLevel01,
+                "OceanFloor01 and IslandBlend must satisfy lerp(OceanFloor01, 1, IslandBlend) < SeaLevel01");
+        }
+        finally
+        {
+            Object.DestroyImmediate(go);
+        }
     }
 }

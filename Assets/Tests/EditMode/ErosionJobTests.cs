@@ -114,6 +114,27 @@ public class ErosionJobTests
     }
 
     [Test]
+    public void ParallelScheduleProducesFiniteHeightsInRange()
+    {
+        // The shipped default is DeterministicErosion = false, i.e. Schedule rather than Run.
+        // Racy by design, so assert only finiteness and range, never reproducibility.
+        var h = Cone();
+        ErosionBrush.Build(3, Allocator.TempJob, out var bx, out var by, out var bw);
+        try
+        {
+            MakeJob(h, 7u, bx, by, bw).Schedule(20000, 64).Complete();
+            for (int i = 0; i < h.Length; i++)
+            {
+                Assert.IsFalse(float.IsNaN(h[i]), $"NaN at {i}");
+                Assert.IsFalse(float.IsInfinity(h[i]), $"Inf at {i}");
+                Assert.GreaterOrEqual(h[i], 0f);
+                Assert.LessOrEqual(h[i], 1f);
+            }
+        }
+        finally { h.Dispose(); bx.Dispose(); by.Dispose(); bw.Dispose(); }
+    }
+
+    [Test]
     public void DeterministicRunIsReproducible()
     {
         var a = Cone();

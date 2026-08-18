@@ -19,7 +19,11 @@ namespace IslandGen.Generation
                              NativeArray<float> weights, int alphaResolution,
                              TerrainLayer[] layers, float mapSize, float heightScale)
         {
-            if (_terrain != null) DestroyImmediate(_terrain.gameObject);
+            if (_terrain != null)
+            {
+                if (Application.isPlaying) Destroy(_terrain.gameObject);
+                else DestroyImmediate(_terrain.gameObject);
+            }
 
             var go = new GameObject("Terrain");
             go.transform.position = Vector3.zero;
@@ -53,9 +57,24 @@ namespace IslandGen.Generation
             _terrain.terrainData = data;
             collider.terrainData = data;
 
-            _terrain.materialTemplate = MaterialTemplate != null
-                ? MaterialTemplate
-                : new Material(Shader.Find("Nature/Terrain/Standard"));
+            if (MaterialTemplate != null)
+            {
+                _terrain.materialTemplate = MaterialTemplate;
+            }
+            else
+            {
+                Shader fallback = Shader.Find("Nature/Terrain/Standard");
+                if (fallback != null)
+                {
+                    _terrain.materialTemplate = new Material(fallback);
+                }
+                else
+                {
+                    Debug.LogError(
+                        "TerrainBuilder: shader 'Nature/Terrain/Standard' not found and no MaterialTemplate assigned. " +
+                        "The terrain will render with Unity's default material. Assign MaterialTemplate explicitly.");
+                }
+            }
 
             return _terrain;
         }
